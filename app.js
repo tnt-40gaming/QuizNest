@@ -13,9 +13,147 @@
   const letters = ['A', 'B', 'C', 'D'];
   const PART_SIZE = 50;
   let database;
+  const LOCAL_ATTEMPTS_KEY = 'quiznest_file_attempts_v1';
+  let fallbackAttempts = new Map();
   let writeQueue = Promise.resolve();
   let autoAdvanceHandle = null;
   let toastHandle = null;
+  // Narration uses on-device/browser Web Speech rather than downloading audio.
+  // A single utterance per question avoids mobile browsers losing queued speech.
+  const VOICE_STORAGE_KEY = 'quiznest_voice_enabled_v1';
+  const speechAvailable = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  let voiceEnabled = (() => {
+    try { return localStorage.getItem(VOICE_STORAGE_KEY) !== 'false'; }
+    catch { return true; }
+  })();
+  let speechRequest = 0;
+  let speechWatchdog = null;
+  let activeUtterance = null;
+  let voiceStatusMessage = '';
+  function setVoiceStatus(message) {
+    voiceStatusMessage = message;
+    const status = ROOT.querySelector('#voice-status');
+    if (status) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
+  }
+  function cancelNarration() {
+    speechRequest += 1;
+    clearTimeout(speechWatchdog);
+    speechWatchdog = null;
+    if (!speechAvailable) return;
+    setVoiceStatus('');
+    // Ignore onerror/onend events from an old, intentionally cancelled voice.
+    if (activeUtterance) {
+      activeUtterance.onstart = null;
+      activeUtterance.onend = null;
+      activeUtterance.onerror = null;
+      activeUtterance = null;
+    }
+    try {
+      // Avoid cancelling an idle engine before the first utterance: some
+      // mobile browsers silently drop a speak() made right after cancel().
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (error) { console.warn('Unable to stop speech:', error); }
+  }
+  function chosenVoice() {
+    let voices = [];
+    try { voices = window.speechSynthesis.getVoices() || []; }
+    catch { /* Use the browser default voice when voices are unavailable. */ }
+    const english = voices.filter(voice => /^en(?:-|$)/i.test(voice.lang));
+    const natural = voice => /natural|enhanced|premium|neural|samantha|google uk/i.test(voice.name);
+    return english.find(voice => voice.localService && natural(voice)) ||
+      english.find(voice => voice.localService) || english.find(natural) || english[0] || null;
+  }
+  function speakText(text) {
+    if (!speechAvailable) {
+      setVoiceStatus('Speech is unavailable in this browser.');
+      toast('Speech is not supported here. Try Chrome or Edge with a voice installed.');
+      return;
+    }
+    if (!voiceEnabled) {
+      setVoiceStatus('Voice is off. Turn it on to hear questions.');
+      return;
+    }
+    if (document.hidden) return;
+    cancelNarration();
+    const request = speechRequest;
+    try {
+      const utterance = new SpeechSynthesisUtterance(String(text).trim());
+      const voice = chosenVoice();
+      utterance.lang = voice?.lang || 'en-US';
+      if (voice) utterance.voice = voice;
+      utterance.rate = 0.96;
+      utterance.pitch = 1;
+      utterance.volume = 1;
+      let playbackStarted = false;
+      utterance.onstart = () => {
+        if (request !== speechRequest) return;
+        playbackStarted = true;
+        setVoiceStatus('🔊 Reading aloud…');
+      };
+      utterance.onend = () => {
+        if (request !== speechRequest) return;
+        activeUtterance = null;
+        clearTimeout(speechWatchdog);
+        setVoiceStatus('');
+      };
+      utterance.onerror = event => {
+        if (request !== speechRequest || event.error === 'canceled' || event.error === 'interrupted') return;
+        activeUtterance = null;
+        clearTimeout(speechWatchdog);
+        setVoiceStatus('Voice did not play. Tap ▶ Listen to try again.');
+        console.warn('QuizNest speech error:', event.error);
+      };
+      activeUtterance = utterance;
+      setVoiceStatus('Preparing voice…');
+      // Called directly by Start, Next, Listen or the Voice on button. Some
+      // browsers prohibit speech that is not initiated by the player.
+      window.speechSynthesis.speak(utterance);
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      speechWatchdog = setTimeout(() => {
+        if (request !== speechRequest || !activeUtterance) return;
+        // Pending can be stuck forever on devices without an installed voice,
+        // so detect missing onstart rather than relying on pending/speaking.
+        if (!playbackStarted) {
+          setVoiceStatus('Voice has not started. Tap ▶ Listen, and check the device volume.');
+        }
+      }, 4500);
+    } catch (error) {
+      console.warn('Speech is not available on this device:', error);
+      setVoiceStatus('Speech could not start. Tap ▶ Listen to retry.');
+    }
+  }
+  // Every question is narrated in full: its prompt and all four answer options.
+  // The welcome message is added only when starting a new quiz.
+  function narrate(question, { welcome = false } = {}) {
+    if (!question || !voiceEnabled) return;
+    const segments = [];
+    if (welcome) segments.push('Welcome to QuizNest. Let’s begin your quiz.');
+    segments.push(String(question.prompt || '').trim());
+    if (Array.isArray(question.options)) {
+      segments.push(...question.options.slice(0, 4)
+        .map((answer, index) => `Option ${letters[index]}. ${String(answer).trim()}.`));
+    }
+    // Keep each question and its four options in one utterance, avoiding
+    // dropped speech requests on mobile browsers.
+    speakText(segments.join(' '));
+  }
+  function toggleNarration() {
+    if (!speechAvailable) return toast('This browser does not support spoken questions.');
+    voiceEnabled = !voiceEnabled;
+    try { localStorage.setItem(VOICE_STORAGE_KEY, String(voiceEnabled)); }
+    catch { /* Private browsing may block preference storage. */ }
+    if (!voiceEnabled) {
+      cancelNarration();
+      setVoiceStatus('Voice is off.');
+    }
+    render();
+    if (voiceEnabled && state.screen === 'quiz') narrate(getQuestion(currentQuestionId()));
+  }
 
   const state = {
     screen: 'home', categories: [], questions: [], questionById: new Map(), questionsByCategory: new Map(),
@@ -69,10 +207,23 @@
     if (card) window.scrollTo({ top: window.scrollY + card.getBoundingClientRect().top - 12, behavior: 'instant' });
   }
 
-  // IndexedDB stores bundled categories/questions and every attempt and answer event.
+  // IndexedDB is preferred. Some browsers restrict it for file:// pages,
+  // so local preview can instead save attempt history in localStorage. The
+  // bundled 31,000 questions are never duplicated into localStorage.
+  function useLocalFallback(reason) {
+    console.warn('IndexedDB unavailable; using local attempt storage:', reason);
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_ATTEMPTS_KEY) || '[]');
+      fallbackAttempts = new Map(Array.isArray(saved) ? saved.filter(x => x && x.id).map(x => [x.id, x]) : []);
+    } catch (error) { console.warn('Stored attempt data unavailable:', error); }
+    return { fallback: true };
+  }
   function openDatabase() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    return new Promise(resolve => {
+      if (!('indexedDB' in window)) return resolve(useLocalFallback('No indexedDB API'));
+      let request;
+      try { request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION); }
+      catch (error) { return resolve(useLocalFallback(error)); }
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains('categories')) db.createObjectStore('categories', { keyPath: 'id' });
@@ -84,11 +235,17 @@
         }
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error('Please close any other tabs using QuizNest, then reload.'));
+      request.onerror = () => resolve(useLocalFallback(request.error));
+      request.onblocked = () => resolve(useLocalFallback('Another tab blocked IndexedDB'));
     });
   }
   function getAll(storeName) {
+    if (database?.fallback) {
+      const data = storeName === 'categories' ? BANK.categories
+        : storeName === 'questions' ? BANK.questions
+        : storeName === 'attempts' ? [...fallbackAttempts.values()] : [];
+      return Promise.resolve(data);
+    }
     return new Promise((resolve, reject) => {
       const tx = database.transaction(storeName, 'readonly');
       const request = tx.objectStore(storeName).getAll();
@@ -97,6 +254,7 @@
     });
   }
   function getRecord(storeName, id) {
+    if (database?.fallback) return Promise.resolve(storeName === 'attempts' ? fallbackAttempts.get(id) : undefined);
     return new Promise((resolve, reject) => {
       const request = database.transaction(storeName, 'readonly').objectStore(storeName).get(id);
       request.onsuccess = () => resolve(request.result);
@@ -107,6 +265,7 @@
     if (!BANK || !Array.isArray(BANK.questions) || !Array.isArray(BANK.categories)) {
       throw new Error('The bundled question bank is missing.');
     }
+    if (database?.fallback) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const tx = database.transaction(['categories', 'questions'], 'readwrite');
       const categories = tx.objectStore('categories');
@@ -119,6 +278,13 @@
     });
   }
   function writeAttemptRecord(snapshot, event = null) {
+    if (database?.fallback) {
+      fallbackAttempts.set(snapshot.id, snapshot);
+      try {
+        localStorage.setItem(LOCAL_ATTEMPTS_KEY, JSON.stringify([...fallbackAttempts.values()]));
+        return Promise.resolve();
+      } catch (error) { return Promise.reject(new Error('Local storage is blocked or full. Use the hosted site to save progress.')); }
+    }
     return new Promise((resolve, reject) => {
       const names = event ? ['attempts', 'events'] : ['attempts'];
       const tx = database.transaction(names, 'readwrite');
@@ -203,6 +369,7 @@
     const item = currentItem();
     if (!state.attempt || state.screen !== 'quiz' || !questionPending(item)) return;
     const expiredQuestionId = currentQuestionId();
+    cancelNarration();
     const expiredIndex = state.attempt.currentIndex;
     stopClock();
     item.remainingMs = 0;
@@ -301,11 +468,14 @@
     const feedback = feedbackHTML(question, item);
     ROOT.innerHTML = `
       <button class="back-button" data-action="home">← Back to categories</button>
-      <div class="quiz-top"><div class="quiz-heading"><div class="eyebrow">QUIZ IN PROGRESS</div><h1>${escapeHTML(category.title)} Quiz${attempt.part ? ` · Part ${attempt.part}` : ''}</h1><p>Take your time, think it through, and do your best.</p></div><button class="btn ghost small" data-action="review">Finish quiz</button></div>
+      <div class="quiz-top"><div class="quiz-heading"><div class="eyebrow">QUIZ IN PROGRESS</div><h1>${escapeHTML(category.title)} Quiz${attempt.part ? ` · Part ${attempt.part}` : ''}</h1><p>Take your time, think it through, and do your best.</p></div><div class="quiz-top-actions">
+        ${speechAvailable ? `<button type="button" class="btn ghost small voice-control" data-action="toggle-voice" aria-pressed="${voiceEnabled}" title="${voiceEnabled ? 'Mute the quiz voice' : 'Enable the quiz voice'}">${voiceEnabled ? '🔊 Voice on' : '🔇 Voice off'}</button><button type="button" class="btn ghost small voice-control" data-action="replay-voice" ${voiceEnabled ? '' : 'disabled'} title="Play the question and all four options">▶ Listen</button>` : ''}
+        <button class="btn ghost small" data-action="review">Finish quiz</button></div></div>
       <div class="progress-row"><span>Question ${index + 1} of ${count}</span><span>${t.completed} completed · ${Math.round(t.completed * 100 / count)}%</span></div><div class="progress-track"><div class="progress-fill" style="width:${t.completed * 100 / count}%"></div></div>
       <div class="quiz-grid"><div class="quiz-primary"><section class="question-card" data-question-id="${id}" aria-label="Question ${index + 1}">
         <div class="question-body">
         <div class="question-header"><span class="question-index">QUESTION ${String(index + 1).padStart(2, '0')}</span><span class="question-type">☷ &nbsp; Multiple choice · 1 correct answer</span><span class="question-compact-time" aria-label="Time remaining">◷ <strong id="timer-compact">${timeDisplay(item.remainingMs)}</strong></span></div>
+        ${speechAvailable ? `<div class="question-voice-row"><button type="button" class="btn ghost small" data-action="replay-voice" ${voiceEnabled ? '' : 'disabled'} title="Hear the question and all four options again">▶ Listen</button><span id="voice-status" class="voice-status" role="status" ${voiceStatusMessage ? '' : 'hidden'}>${escapeHTML(voiceStatusMessage)}</span></div>` : ''}
         <h2 class="question-prompt">${escapeHTML(question.prompt)}</h2>
         ${item.retrying ? '<div class="retry-note">↻ Reattempt in progress. Your previous result is kept until you submit again.</div>' : ''}
         <p class="answer-guidance">${pending ? 'Select the best answer from the options below.' : 'Review the answer or reattempt this question.'}</p>
@@ -400,10 +570,10 @@
     else if (state.screen === 'results') renderResults();
   }
   async function goHome() {
-    clearAutoAdvance(); await pauseClock(); state.screen = 'home'; await reloadHistory(); render(); focusContent();
+    cancelNarration(); clearAutoAdvance(); await pauseClock(); state.screen = 'home'; await reloadHistory(); render(); focusContent();
   }
   async function goHistory() {
-    clearAutoAdvance(); await pauseClock(); state.screen = 'history'; await reloadHistory(); render(); focusContent();
+    cancelNarration(); clearAutoAdvance(); await pauseClock(); state.screen = 'history'; await reloadHistory(); render(); focusContent();
   }
   async function startQuiz(categoryId, limit = 0, part = 0) {
     const category = getCategory(categoryId);
@@ -433,6 +603,9 @@
         questions.every((question, index) => question.id === previousIds[index])) {
       [questions[0], questions[1]] = [questions[1], questions[0]];
     }
+    // Start speaking from the user's Start/Try again click, before the first
+    // asynchronous database write (required by some mobile browsers).
+    narrate(questions[0], { welcome: true });
     clearAutoAdvance(); await pauseClock();
     const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const items = {};
@@ -451,6 +624,8 @@
   }
   async function navigateToQuestion(index) {
     if (!state.attempt || index < 0 || index >= state.attempt.questionIds.length || state.attempt.completedAt) return;
+    // Read each new question and all four options on Next, Previous or an index jump.
+    narrate(getQuestion(state.attempt.questionIds[index]));
     const alreadyInQuiz = state.screen === 'quiz';
     clearAutoAdvance(); await pauseClock();
     state.attempt.currentIndex = index;
@@ -464,7 +639,7 @@
     const item = currentItem();
     if (!questionPending(item) || choice < 0 || choice >= question.options.length) return;
     if (remainingNow() <= 0) { await expireQuestion(); return; }
-    clearAutoAdvance(); stopClock();
+    cancelNarration(); clearAutoAdvance(); stopClock();
     item.status = choice === question.correct_index ? 'correct' : 'incorrect';
     item.selectedIndex = choice;
     item.retrying = false;
@@ -484,10 +659,11 @@
   }
   async function openReview() {
     if (!state.attempt || state.attempt.completedAt) return;
-    clearAutoAdvance(); await pauseClock(); state.screen = 'review'; render(); focusContent();
+    cancelNarration(); clearAutoAdvance(); await pauseClock(); state.screen = 'review'; render(); focusContent();
   }
   function showFinishModal() {
     if (!state.attempt || state.attempt.completedAt) return;
+    cancelNarration();
     const t = totals(state.attempt);
     MODAL_ROOT.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="finish-title">
       <h2 id="finish-title">Finish this quiz?</h2><p>Your results will be saved to local attempt history. You currently have <strong>${t.correct} correct</strong>, <strong>${t.incorrect} incorrect</strong>, and <strong>${t.unanswered} unanswered or timed-out</strong> questions. Any unfinished reattempt keeps its previous result.</p>
@@ -497,6 +673,7 @@
   }
   function closeModal() { MODAL_ROOT.innerHTML = ''; }
   async function finishQuiz() {
+    cancelNarration();
     const a = state.attempt;
     if (!a || a.completedAt) return;
     closeModal(); clearAutoAdvance(); await pauseClock();
@@ -508,7 +685,7 @@
     await reloadHistory(); state.resultFilter = 'all'; state.screen = 'results'; render(); focusContent();
   }
   async function viewResult(id) {
-    clearAutoAdvance(); await pauseClock();
+    cancelNarration(); clearAutoAdvance(); await pauseClock();
     const attempt = await getRecord('attempts', id);
     if (!attempt || !attempt.completedAt) return toast('Saved attempt not found.');
     state.attempt = attempt; state.resultFilter = 'all'; state.screen = 'results'; render(); focusContent();
@@ -521,7 +698,13 @@
       case 'home': return goHome();
       case 'history': return goHistory();
       case 'start': return startQuiz(categoryId, asNumber(button.dataset.limit, 0), asNumber(button.dataset.part, 0));
-      case 'resume': return resumeQuiz(button.dataset.id);
+      case 'resume': {
+        const active = state.activeAttempt;
+        if (active?.id === button.dataset.id) narrate(getQuestion(active.questionIds[active.currentIndex]));
+        return resumeQuiz(button.dataset.id);
+      }
+      case 'toggle-voice': return toggleNarration();
+      case 'replay-voice': return narrate(getQuestion(currentQuestionId()));
       case 'go-question': return navigateToQuestion(index);
       case 'answer': return answer(asNumber(button.dataset.choice, -1));
       case 'retry': return retryQuestion();
@@ -549,10 +732,10 @@
   });
   document.addEventListener('visibilitychange', () => {
     // The question clock pauses while the website is hidden and resumes with its saved time.
-    if (document.hidden) void pauseClock();
+    if (document.hidden) { cancelNarration(); void pauseClock(); }
     else if (state.screen === 'quiz' && !state.clock) startClock();
   });
-  window.addEventListener('pagehide', () => { stopClock(); void persistAttempt(); });
+  window.addEventListener('pagehide', () => { cancelNarration(); stopClock(); void persistAttempt(); });
 
   async function boot() {
     try {

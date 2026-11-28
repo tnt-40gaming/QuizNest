@@ -1,5 +1,5 @@
 /* Cache the application shell so installed and previously visited pages work offline. */
-const CACHE_NAME = 'quiznest-shell-v13-static-explanations';
+const CACHE_NAME = 'quiznest-shell-v16-voice-all-options';
 const FILES = [
   './',
   './index.html',
