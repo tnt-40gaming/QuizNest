@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#5b4ce9" />
+  <meta name="description" content="QuizNest Offline — choose a category, challenge yourself and track your progress, without needing the internet." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>QuizNest | Learn at your pace</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./question-bank.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="app-layout">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <a href="#home" class="brand" data-action="home" aria-label="QuizNest home">
+        <img src="./icon.svg" alt="" class="brand-icon" />
+        <span>Quiz<span class="brand-highlight">Nest</span><small>OFFLINE LEARNING</small></span>
+      </a>
+      <div class="sidebar-section-label">WORKSPACE</div>
+      <nav class="sidebar-nav">
+        <button class="sidebar-link" id="nav-home" data-action="home" type="button"><span class="nav-glyph" aria-hidden="true">⌂</span> Explore quizzes</button>
+        <button class="sidebar-link" id="nav-history" data-action="history" type="button"><span class="nav-glyph" aria-hidden="true">◷</span> My history</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="offline-card"><span class="offline-dot"></span><div><strong>Ready to learn offline</strong><small>Your progress stays on this device</small></div></div>
+        <p class="sidebar-copy">QUIZNEST · 31,000 QUESTION EDITION</p>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="mobile-header">
+        <a href="#home" class="brand" data-action="home" aria-label="QuizNest home"><img src="./icon.svg" alt="" class="brand-icon" /><span>Quiz<span class="brand-highlight">Nest</span></span></a>
+        <span class="mobile-offline"><span class="offline-dot"></span> Offline ready</span>
+      </header>
+      <main id="main" tabindex="-1" aria-live="polite" aria-atomic="false">
+        <div class="loading"><div class="loading-spinner"></div><p>Loading your quizzes…</p></div>
+      </main>
+      <footer class="site-footer"><span>Includes <a href="https://opentdb.com/">Open Trivia DB</a> questions under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> (choices reordered; answer notes added).</span><span>Private · Offline · No account needed</span></footer>
+    </div>
+  </div>
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button id="mobile-home" data-action="home" type="button"><span aria-hidden="true">⌂</span>Explore</button>
+    <button id="mobile-history" data-action="history" type="button"><span aria-hidden="true">◷</span>History</button>
+  </nav>
+  <div id="modal-root" class="modal-root" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
