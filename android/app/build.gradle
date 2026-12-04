@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application' version '9.2.1'
+}
+
+android {
+    namespace 'io.github.tanay_dwivedi40.quiznest'
+    compileSdk 36
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId 'io.github.tanay_dwivedi40.quiznest'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+}
+
+abstract class BundleQuizFiles extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getQuizFiles()
+
+    @OutputDirectory
+    abstract DirectoryProperty getAssetsDirectory()
+
+    @OutputDirectory
+    abstract DirectoryProperty getResourcesDirectory()
+
+    @javax.inject.Inject
+    abstract FileSystemOperations getFileOperations()
+
+    @TaskAction
+    void bundle() {
+        fileOperations.sync {
+            from quizFiles
+            into assetsDirectory
+        }
+        fileOperations.sync {
+            from(quizFiles.filter { it.name == 'icon-192.png' }) {
+                into 'drawable-nodpi'
+                rename { 'quiznest_icon.png' }
+            }
+            into resourcesDirectory
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def quizFilesTask = tasks.register("bundle${variant.name.capitalize()}QuizFiles", BundleQuizFiles) {
+            quizFiles.from(rootProject.fileTree(rootProject.projectDir.parentFile) {
+                include 'index.html', 'privacy-policy.html', 'styles.css', 'app.js', 'question-bank.js',
+                        'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'
+            })
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(quizFilesTask) { it.assetsDirectory }
+        variant.sources.res.addGeneratedSourceDirectory(quizFilesTask) { it.resourcesDirectory }
+    }
+}
