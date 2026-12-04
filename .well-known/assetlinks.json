@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.tnt_40gaming.twa",
+        "sha256_cert_fingerprints": ["D1:BE:BF:66:A5:C5:91:E4:06:37:28:B1:59:74:F3:A4:66:26:DF:5F:BC:84:F6:E8:B4:CC:C3:5F:14:08:2C:7D"]
+      }
+    }]
