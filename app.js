@@ -21,7 +21,8 @@
   // Narration uses on-device/browser Web Speech rather than downloading audio.
   // A single utterance per question avoids mobile browsers losing queued speech.
   const VOICE_STORAGE_KEY = 'quiznest_voice_enabled_v1';
-  const speechAvailable = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+  const androidVoice = location.hostname === 'appassets.androidplatform.net' ? window.QuizNestAndroid : null;
+  const speechAvailable = androidVoice || ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window);
   let voiceEnabled = (() => {
     try { return localStorage.getItem(VOICE_STORAGE_KEY) !== 'false'; }
     catch { return true; }
@@ -54,7 +55,8 @@
     try {
       // Avoid cancelling an idle engine before the first utterance: some
       // mobile browsers silently drop a speak() made right after cancel().
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      if (androidVoice) androidVoice.stop();
+      else if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
         window.speechSynthesis.cancel();
       }
     } catch (error) { console.warn('Unable to stop speech:', error); }
@@ -67,6 +69,16 @@
     const natural = voice => /natural|enhanced|premium|neural|samantha|google uk/i.test(voice.name);
     return english.find(voice => voice.localService && natural(voice)) ||
       english.find(voice => voice.localService) || english.find(natural) || english[0] || null;
+  }
+  if (androidVoice) {
+    window.quizNestVoiceEvent = (request, event) => {
+      if (request !== speechRequest) return;
+      clearTimeout(speechWatchdog);
+      if (event === 'start') setVoiceStatus('🔊 Reading aloud…');
+      else if (event === 'end') setVoiceStatus('');
+      else if (event === 'unavailable') setVoiceStatus('Offline voice unavailable. Install an English voice in Android text-to-speech settings.');
+      else setVoiceStatus('Voice did not play. Tap ▶ Listen to try again.');
+    };
   }
   function speakText(text) {
     if (!speechAvailable) {
@@ -82,6 +94,14 @@
     cancelNarration();
     const request = speechRequest;
     try {
+      if (androidVoice) {
+        setVoiceStatus('Preparing voice…');
+        androidVoice.speak(String(text).trim(), request);
+        speechWatchdog = setTimeout(() => {
+          if (request === speechRequest) setVoiceStatus('Voice has not started. Tap ▶ Listen to retry.');
+        }, 4500);
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(String(text).trim());
       const voice = chosenVoice();
       utterance.lang = voice?.lang || 'en-US';
@@ -730,6 +750,15 @@
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && MODAL_ROOT.innerHTML) closeModal();
   });
+  if (androidVoice) {
+    window.quizNestAndroidBack = () => {
+      if (MODAL_ROOT.firstChild) closeModal();
+      else if (state.busy) return true;
+      else if (state.screen !== 'home') document.querySelector('#nav-home').click();
+      else return false;
+      return true;
+    };
+  }
   document.addEventListener('visibilitychange', () => {
     // The question clock pauses while the website is hidden and resumes with its saved time.
     if (document.hidden) { cancelNarration(); void pauseClock(); }

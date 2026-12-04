@@ -21,5 +21,28 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshots/quiznest-home.png",
+      "sizes": "1158x579",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "QuizNest home with learning stats and quiz categories"
+    },
+    {
+      "src": "./screenshots/quiznest-parts.png",
+      "sizes": "1158x579",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "General Knowledge category with quiz parts expanded"
+    },
+    {
+      "src": "./screenshots/quiznest-gameplay.png",
+      "sizes": "1158x579",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "A timed multiple-choice quiz with a question navigator"
+    }
   ]
 }

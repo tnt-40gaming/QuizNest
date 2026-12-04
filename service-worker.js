@@ -1,8 +1,9 @@
 /* Cache the application shell so installed and previously visited pages work offline. */
-const CACHE_NAME = 'quiznest-shell-v16-voice-all-options';
+const CACHE_NAME = 'quiznest-shell-v18-screenshots';
 const FILES = [
   './',
   './index.html',
+  './privacy-policy.html',
   './styles.css',
   './app.js',
   './question-bank.js',
