@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace 'io.github.tanay_dwivedi40.quiznest'
+    namespace 'com.tntgames.quiznest'
     compileSdk 36
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -11,7 +11,7 @@ android {
     }
 
     defaultConfig {
-        applicationId 'io.github.tanay_dwivedi40.quiznest'
+        applicationId 'com.tntgames.quiznest'
         minSdk 26
         targetSdk 36
         versionCode 1

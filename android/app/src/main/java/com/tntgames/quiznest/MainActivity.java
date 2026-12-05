@@ -1,4 +1,4 @@
-package io.github.tanay_dwivedi40.quiznest;
+package com.tntgames.quiznest;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
